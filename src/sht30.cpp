@@ -1,4 +1,5 @@
 #include "sht30.h"
+#include <Arduino.h>
 
 namespace {
 

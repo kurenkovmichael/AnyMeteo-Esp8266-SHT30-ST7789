@@ -10,6 +10,7 @@ constexpr uint8_t backlightPin = D6;
 // The ESP8266 hardware SPI uses D5 for SCK and D7 for MOSI. Panel CS is fixed.
 constexpr uint32_t spiFrequencyHz = 10000000;
 constexpr uint8_t backlightOn = HIGH;
+constexpr int backlightBrightnessPercent = 80;
 constexpr unsigned long resetPulseMs = 20;
 constexpr unsigned long resetRecoveryMs = 120;
 constexpr unsigned long sleepOutMs = 120;
@@ -41,6 +42,8 @@ struct Point {
 
 constexpr int tileSize = 16;
 constexpr int humidityInset = 32;
+constexpr int humidityOffsetX = 12;
+constexpr int temperatureOffsetX = 6;
 constexpr Rect humidityField{humidityInset, 54, width - 2 * humidityInset, 87};
 constexpr Rect separator{82, 153, 76, 1};
 constexpr Rect temperatureField{60, 168, width - 120, 31};
@@ -56,7 +59,10 @@ constexpr int glyphGap = 6;
 constexpr int decimalWidth = 9;
 constexpr int humidityScale = 112;
 constexpr int temperatureScale = 39;
-constexpr int percentWidth = 37;
+constexpr int percentGap = 11;
+constexpr int percentMinGap = 4;
+constexpr int percentMarkWidth = 25;
+constexpr int percentWidth = percentGap + percentMarkWidth + 1;
 constexpr int celsiusWidth = 24;
 constexpr Point segments[7][6] = {
     {{7, 0}, {31, 0}, {36, 4}, {31, 8}, {7, 8}, {2, 4}},

@@ -59,7 +59,7 @@ void fill(Rect rect, uint16_t color) {
 }
 
 void startTransaction() {
-  SPI.beginTransaction(SPISettings(spiFrequencyHz, MSBFIRST, SPI_MODE0));
+  SPI.beginTransaction(SPISettings(spiFrequencyHz, MSBFIRST, SPI_MODE3));
 }
 
 class Tile {
@@ -216,15 +216,25 @@ void drawHumidity(int humidity, bool valid) {
     snprintf(number, sizeof(number), "%d", humidity);
   }
   const int numberWidth = scaled(textWidth(number), humidityScale);
-  const int x = (width - numberWidth - percentWidth) / 2;
-  const int percentX = x + numberWidth + 11;
+  const int x = (width - numberWidth - percentWidth) / 2 + humidityOffsetX;
+  const int numberRight = x + numberWidth;
+  const int fieldRight = humidityField.x + humidityField.w;
+  const int roomForPercent = fieldRight - numberRight - percentMinGap;
+  const int percentScale = std::min(100, roomForPercent * 100 / percentMarkWidth);
+  const int rightmostPercentX = fieldRight - scaled(percentMarkWidth, percentScale);
+  const int percentX = std::min(numberRight + percentGap, rightmostPercentX);
   const int percentBase = humidityField.y + 84;
+  const int percentRadius = scaled(4, percentScale);
+  const int percentInnerRadius = scaled(2, percentScale);
+  const auto percentPoint = [=](int dx, int dy) {
+    return Point{percentX + scaled(dx, percentScale), percentBase - scaled(dy, percentScale)};
+  };
   paintTiles(humidityField, [&](Tile& tile) {
     paintNumber(tile, number, {x, humidityField.y}, humidityScale, humidityInk);
-    tile.circle({percentX + 4, percentBase - 25}, 4, humidityInk, 2);
-    tile.circle({percentX + 20, percentBase - 5}, 4, humidityInk, 2);
-    tile.line({percentX + 1, percentBase}, {percentX + 23, percentBase - 31}, humidityInk);
-    tile.line({percentX + 2, percentBase}, {percentX + 24, percentBase - 31}, humidityInk);
+    tile.circle(percentPoint(4, 25), percentRadius, humidityInk, percentInnerRadius);
+    tile.circle(percentPoint(20, 5), percentRadius, humidityInk, percentInnerRadius);
+    tile.line(percentPoint(1, 0), percentPoint(23, 31), humidityInk);
+    tile.line(percentPoint(2, 0), percentPoint(24, 31), humidityInk);
   });
 }
 
@@ -235,7 +245,7 @@ void drawTemperature(int tenths, bool valid) {
              abs(tenths) / 10, abs(tenths) % 10);
   }
   const int numberWidth = scaled(textWidth(number), temperatureScale);
-  const int x = (width - numberWidth - celsiusWidth) / 2;
+  const int x = (width - numberWidth - celsiusWidth) / 2 + temperatureOffsetX;
   const int unitsX = x + numberWidth + 6;
   paintTiles(temperatureField, [&](Tile& tile) {
     paintNumber(tile, number, {x, temperatureField.y}, temperatureScale, temperatureInk);
@@ -559,11 +569,12 @@ void WeatherDisplay::begin() {
   pinMode(dataCommandPin, OUTPUT);
   pinMode(resetPin, OUTPUT);
   digitalWrite(resetPin, LOW);
+  // Set the idle clock level during reset because the panel is always selected.
+  startTransaction();
   delay(resetPulseMs);
   digitalWrite(resetPin, HIGH);
   delay(resetRecoveryMs);
 
-  startTransaction();
   command(0x11);  // Sleep out
   delay(sleepOutMs);
   commandByte(0x3A, 0x55);  // 16-bit RGB565
@@ -574,7 +585,10 @@ void WeatherDisplay::begin() {
   delay(displayOnMs);
   fill({0, 0, width, height}, background);
   SPI.endTransaction();
-  digitalWrite(backlightPin, backlightOn);
+
+  constexpr int pwmMax = 255;  // Default PWM range in the ESP8266 Arduino core 3.x.
+  constexpr int backlightDuty = pwmMax * backlightBrightnessPercent / 100;
+  analogWrite(backlightPin, backlightOn == HIGH ? backlightDuty : pwmMax - backlightDuty);
   fieldsDrawn_ = false;
   error_ = false;
   effects_ = {HumidityEffect::None, TemperatureEffect::None};

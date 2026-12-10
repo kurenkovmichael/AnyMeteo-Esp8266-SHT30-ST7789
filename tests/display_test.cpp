@@ -26,7 +26,7 @@ struct Capture {
   bool transaction = false;
   bool writing = false;
   bool backlightConfigured = false;
-  bool backlightOn = false;
+  int backlightDuty = 0;
   bool resetLow = false;
   bool resetReleased = false;
   uint8_t command = 0;
@@ -106,9 +106,10 @@ void testReadings(WeatherDisplay& display) {
   const auto pendingPixels = capture.pixels;
 
   display.render({ReadingStatus::Valid, -9.4f, 100.0f}, noEffects, 40);
-  // Upper bars of both zeroes and the minus bar. Colors exercise byte order.
-  assert(pixelAt(95, 57) == humidityInk && pixelAt(145, 57) == humidityInk);
-  assert(pixelAt(88, 182) == temperatureInk && pixelAt(88, 169) == 0);
+  // The humidity bars start at the new offset and the temperature bar keeps its own offset.
+  assert(pixelAt(89, 57) == 0 && pixelAt(95, 57) == humidityInk);
+  assert(pixelAt(139, 57) == 0 && pixelAt(145, 57) == humidityInk);
+  assert(pixelAt(82, 182) == 0 && pixelAt(88, 182) == temperatureInk && pixelAt(88, 169) == 0);
   saveFrame("100-negative");
   assert(litPixels(errorField) == 0);
 
@@ -269,11 +270,13 @@ void testFullHumiditySnowClearance() {
 
   constexpr Window leftGap{28, 41, 31, 198};
   constexpr Window rightGap{208, 41, 211, 198};
+  constexpr Window percentGap{185, 54, 187, 140};
   for (uint32_t elapsed = 1120; elapsed <= 2240; elapsed += 40) {
     capture.writes.clear();
     display.render(reading, effects, elapsed);
     if (elapsed == 1120) {
-      assert(pixelAt(207, 133) == 0xF7DD);
+      assert(litPixels(percentGap) == 0);
+      assert(pixelAt(207, 134) == 0xF7DD);
       saveFrame("100-condensation-snow");
     }
     assert(litPixels(leftGap) == 0 && litPixels(rightGap) == 0);
@@ -322,6 +325,14 @@ void pinMode(uint8_t pin, uint8_t mode) {
   }
 }
 
+void analogWrite(uint8_t pin, int value) {
+  assert(pin == D6 && capture.backlightConfigured);
+  if (value > 0) {
+    assert(capture.writes.size() == 1 && capture.written == windowArea());
+  }
+  capture.backlightDuty = value;
+}
+
 void digitalWrite(uint8_t pin, uint8_t value) {
   if (pin == D8) {
     capture.dc = value == HIGH;
@@ -329,11 +340,7 @@ void digitalWrite(uint8_t pin, uint8_t value) {
     capture.resetLow |= value == LOW;
     capture.resetReleased |= capture.resetLow && value == HIGH;
   } else {
-    assert(pin == D6 && capture.backlightConfigured);
-    if (value == HIGH) {
-      assert(capture.writes.size() == 1 && capture.written == windowArea());
-      capture.backlightOn = true;
-    }
+    analogWrite(pin, value == HIGH ? 255 : 0);
   }
 }
 
@@ -346,8 +353,11 @@ void SPIClass::begin() {
 
 void SPIClass::beginTransaction(SPISettings settings) {
   assert(capture.spiStarted && !capture.transaction);
-  assert(settings.frequency == 10000000 && settings.bitOrder == MSBFIRST &&
-         settings.mode == SPI_MODE0);
+  assert(settings.frequency == 10000000 && settings.bitOrder == MSBFIRST);
+  assert(settings.mode == SPI_MODE3 && "The ST7789 with fixed CS uses SPI mode 3");
+  if (capture.commands.empty()) {
+    assert(capture.resetLow && !capture.resetReleased);
+  }
   capture.transaction = true;
 }
 
@@ -363,7 +373,7 @@ void SPIClass::endTransaction() {
 namespace {
 
 void captureTransfer(const uint8_t* bytes, uint32_t count) {
-  assert(capture.transaction);
+  assert(capture.transaction && capture.resetReleased);
   if (!capture.dc) {
     assert(count == 1);
     if (capture.writing) {
@@ -423,7 +433,8 @@ int main() {
   WeatherDisplay display;
   capture.pixels.fill(0xFFFF);
   display.begin();
-  assert(capture.spiStarted && capture.resetReleased && capture.backlightOn);
+  assert(capture.spiStarted && capture.resetReleased);
+  assert(capture.backlightDuty == 204 && "The backlight uses an 80% duty cycle");
   const std::vector<uint8_t> startup{0x11, 0x3A, 0x36, 0x21, 0x13, 0x29, 0x2A, 0x2B, 0x2C};
   assert(capture.commands == startup);
   assert(capture.pixelFormat == 0x55 && capture.memoryAccessControl == 0x00);
